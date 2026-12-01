@@ -1,0 +1,72 @@
+# GiSquare OS - ripubblica SOLO la pagina web (cartella sito/), senza ricostruire la ISO.
+# Actions > "Pubblica solo il sito di GiSquare OS" > Run workflow.
+#
+# Le pagine GitHub contengono anche l'archivio firmato degli aggiornamenti (apt/): ogni
+# pubblicazione sostituisce tutto. Per non perderlo, lo script .github/scripts/pubblica-sito.sh
+# scarica l'archivio dal sito online, ne controlla firma e impronte e lo rimette identico
+# accanto alla pagina nuova. Se qualcosa non torna si ferma e non pubblica nulla.
+#
+# Si consiglia di fare prima una PROVA (senza spunta "pubblica"): prepara tutto e fa tutti i
+# controlli, ma non cambia niente online. L'elenco dei file si legge nel registro.
+name: Pubblica solo il sito di GiSquare OS
+
+on:
+  workflow_dispatch:
+    inputs:
+      pubblica:
+        description: "Pubblica davvero (senza spunta è solo una prova: non cambia nulla online)"
+        type: boolean
+        default: false
+      senza_archivio:
+        description: "Solo se l'archivio degli aggiornamenti non è MAI stato pubblicato (di norma lascia vuoto)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# una sola pubblicazione delle pagine alla volta
+concurrency:
+  group: pages-gisquare-os
+  cancel-in-progress: false
+
+jobs:
+  prepara:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepara la pagina e conserva l'archivio degli aggiornamenti
+        env:
+          CONSENTI_SENZA_ARCHIVIO: ${{ inputs.senza_archivio && '1' || '0' }}
+        run: .github/scripts/pubblica-sito.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pagine-pronte
+          path: pub
+          retention-days: 3
+
+  pubblica:
+    needs: prepara
+    if: inputs.pubblica && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pagine.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pagine-pronte
+          path: pub
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: pub
+
+      - id: pagine
+        uses: actions/deploy-pages@v4
